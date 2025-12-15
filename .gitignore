@@ -30,7 +30,8 @@ db.sqlite3-journal
 local_settings.py
 .env
 .venv
-
+backend/media/
+backend/.env
 # Node / React / Frontend
 node_modules/
 dist/

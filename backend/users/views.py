@@ -4,6 +4,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
+from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter, OpenApiExample
+from drf_spectacular.types import OpenApiTypes
 from .models import User, Role, Permission
 from .serializers import (
     UserSerializer, UserRegistrationSerializer, ChangePasswordSerializer,
@@ -12,6 +14,67 @@ from .serializers import (
 from .permissions import IsOwnerOrReadOnly
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="List all users",
+        description="Retrieve a list of users. Supports filtering, searching, and pagination.",
+        tags=['Users'],
+        parameters=[
+            OpenApiParameter(
+                name='search',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Search users by username, email, first_name, or last_name',
+                examples=[
+                    OpenApiExample('Example 1', value='john'),
+                    OpenApiExample('Example 2', value='john@example.com'),
+                ],
+            ),
+            OpenApiParameter(
+                name='ordering',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Order results by field (e.g., ?ordering=email or ?ordering=-created_at)',
+                examples=[
+                    OpenApiExample('Example 1', value='email'),
+                    OpenApiExample('Example 2', value='-created_at'),
+                ],
+            ),
+            OpenApiParameter(
+                name='page',
+                type=OpenApiTypes.INT,
+                location=OpenApiParameter.QUERY,
+                description='Page number for pagination',
+                examples=[OpenApiExample('Example', value=1)],
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary="Get user by ID",
+        description="Retrieve a specific user by their ID.",
+        tags=['Users'],
+    ),
+    create=extend_schema(
+        summary="Create a new user",
+        description="Create a new user account. Only superusers can create users.",
+        tags=['Users'],
+    ),
+    update=extend_schema(
+        summary="Update user",
+        description="Update a user's information. Only superusers can update other users.",
+        tags=['Users'],
+    ),
+    partial_update=extend_schema(
+        summary="Partially update user",
+        description="Partially update a user's information. Only superusers can update other users.",
+        tags=['Users'],
+    ),
+    destroy=extend_schema(
+        summary="Delete user",
+        description="Delete a user account. Only superusers can delete users.",
+        tags=['Users'],
+    ),
+)
 class UserViewSet(viewsets.ModelViewSet):
     """ViewSet for User model"""
     queryset = User.objects.all()
@@ -25,12 +88,25 @@ class UserViewSet(viewsets.ModelViewSet):
         # Regular users can only see themselves
         return User.objects.filter(id=self.request.user.id)
 
+    @extend_schema(
+        summary="Get current user profile",
+        description="Retrieve the profile of the currently authenticated user.",
+        tags=['Users'],
+        responses={200: UserSerializer},
+    )
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def me(self, request):
         """Get current user profile"""
         serializer = self.get_serializer(request.user)
         return Response(serializer.data)
 
+    @extend_schema(
+        summary="Update current user profile",
+        description="Update the profile of the currently authenticated user.",
+        tags=['Users'],
+        request=UserSerializer,
+        responses={200: UserSerializer},
+    )
     @action(detail=False, methods=['put', 'patch'], permission_classes=[IsAuthenticated])
     def update_profile(self, request):
         """Update current user profile"""
@@ -39,6 +115,26 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer.save()
         return Response(serializer.data)
 
+    @extend_schema(
+        summary="Change user password",
+        description="Change the password of the currently authenticated user.",
+        tags=['Users'],
+        request=ChangePasswordSerializer,
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+        },
+        examples=[
+            OpenApiExample(
+                'Request Example',
+                value={
+                    'old_password': 'oldpassword123',
+                    'new_password': 'newpassword123',
+                    'new_password_confirm': 'newpassword123',
+                },
+            ),
+        ],
+    )
     @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
     def change_password(self, request):
         """Change user password"""
@@ -54,6 +150,29 @@ class AuthViewSet(viewsets.ViewSet):
     """ViewSet for authentication"""
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        summary="User registration",
+        description="Register a new user account.",
+        tags=['Authentication'],
+        request=UserRegistrationSerializer,
+        responses={
+            201: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+        },
+        examples=[
+            OpenApiExample(
+                'Request Example',
+                value={
+                    'username': 'johndoe',
+                    'email': 'john@example.com',
+                    'password': 'SecurePassword123!',
+                    'password_confirm': 'SecurePassword123!',
+                    'first_name': 'John',
+                    'last_name': 'Doe',
+                },
+            ),
+        ],
+    )
     @action(detail=False, methods=['post'])
     def register(self, request):
         """User registration"""
@@ -80,6 +199,26 @@ class AuthViewSet(viewsets.ViewSet):
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @extend_schema(
+        summary="User login",
+        description="Authenticate a user and receive JWT tokens.",
+        tags=['Authentication'],
+        request=LoginSerializer,
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            401: OpenApiTypes.OBJECT,
+        },
+        examples=[
+            OpenApiExample(
+                'Request Example',
+                value={
+                    'email': 'john@example.com',
+                    'password': 'SecurePassword123!',
+                },
+            ),
+        ],
+    )
     @action(detail=False, methods=['post'])
     def login(self, request):
         """User login"""
@@ -114,6 +253,24 @@ class AuthViewSet(viewsets.ViewSet):
                 )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @extend_schema(
+        summary="User logout",
+        description="Logout a user by blacklisting their refresh token.",
+        tags=['Authentication'],
+        request=OpenApiTypes.OBJECT,
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+        },
+        examples=[
+            OpenApiExample(
+                'Request Example',
+                value={
+                    'refresh': 'your_refresh_token_here',
+                },
+            ),
+        ],
+    )
     @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
     def logout(self, request):
         """User logout (blacklist refresh token)"""
@@ -129,6 +286,25 @@ class AuthViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+    @extend_schema(
+        summary="Refresh access token",
+        description="Get a new access token using a valid refresh token.",
+        tags=['Authentication'],
+        request=OpenApiTypes.OBJECT,
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            401: OpenApiTypes.OBJECT,
+        },
+        examples=[
+            OpenApiExample(
+                'Request Example',
+                value={
+                    'refresh': 'your_refresh_token_here',
+                },
+            ),
+        ],
+    )
     @action(detail=False, methods=['post'], permission_classes=[AllowAny])
     def refresh(self, request):
         """Refresh access token"""
@@ -150,6 +326,41 @@ class AuthViewSet(viewsets.ViewSet):
             )
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="List all roles",
+        description="Retrieve a list of active roles. Supports filtering, searching, and pagination.",
+        tags=['Roles'],
+        parameters=[
+            OpenApiParameter(
+                name='search',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Search roles by name or codename',
+                examples=[OpenApiExample('Example', value='admin')],
+            ),
+            OpenApiParameter(
+                name='ordering',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Order results by field (e.g., ?ordering=name)',
+                examples=[OpenApiExample('Example', value='name')],
+            ),
+            OpenApiParameter(
+                name='page',
+                type=OpenApiTypes.INT,
+                location=OpenApiParameter.QUERY,
+                description='Page number for pagination',
+                examples=[OpenApiExample('Example', value=1)],
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary="Get role by ID",
+        description="Retrieve a specific role by its ID.",
+        tags=['Roles'],
+    ),
+)
 class RoleViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for Role model (read-only for now)"""
     queryset = Role.objects.filter(is_active=True)
@@ -157,6 +368,41 @@ class RoleViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="List all permissions",
+        description="Retrieve a list of permissions. Supports filtering, searching, and pagination.",
+        tags=['Permissions'],
+        parameters=[
+            OpenApiParameter(
+                name='search',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Search permissions by name or codename',
+                examples=[OpenApiExample('Example', value='view')],
+            ),
+            OpenApiParameter(
+                name='ordering',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Order results by field (e.g., ?ordering=name)',
+                examples=[OpenApiExample('Example', value='name')],
+            ),
+            OpenApiParameter(
+                name='page',
+                type=OpenApiTypes.INT,
+                location=OpenApiParameter.QUERY,
+                description='Page number for pagination',
+                examples=[OpenApiExample('Example', value=1)],
+            ),
+        ],
+    ),
+    retrieve=extend_schema(
+        summary="Get permission by ID",
+        description="Retrieve a specific permission by its ID.",
+        tags=['Permissions'],
+    ),
+)
 class PermissionViewSet(viewsets.ReadOnlyModelViewSet):
     """ViewSet for Permission model (read-only)"""
     queryset = Permission.objects.all()
